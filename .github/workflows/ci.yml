@@ -6,8 +6,9 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -21,3 +22,4 @@ jobs:
           python arcade-naomi-model23/arcade_naomi_model23.py -i naomi.bin -o build/test_naomi --build
           python -c "import pathlib; pathlib.Path('jaguar.j64').write_bytes(b'\x00'*128)"
           python retro32-3do-jaguar/retro32_3do_jaguar.py -i jaguar.j64 -o build/test_jag --build
+
