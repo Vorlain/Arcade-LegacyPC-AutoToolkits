@@ -1,0 +1,6 @@
+﻿_local_tests/
+build/
+out_*/
+dist/
+__pycache__/
+*.pyc
