@@ -1,0 +1,33 @@
+﻿name: macOS Apple Silicon Build Check
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install macOS dependencies (SDL2 & CMake)
+        run: |
+          brew update
+          brew install sdl2 cmake
+
+      - name: Syntax-check all Python Front Ends & Generators
+        run: |
+          python3 -m compileall -q .
+
+      - name: Compile-check C++ Host Headers on Apple Clang
+        run: |
+          for hdr in common/*.hpp; do
+            if [ -f "$hdr" ]; then
+              echo "Checking $hdr..."
+              printf "#include \"%s\"\nint main(){return 0;}\n" "$(basename "$hdr")" > test_hdr.cpp
+              clang++ -std=c++20 -c test_hdr.cpp -Icommon $(sdl2-config --cflags)
+            fi
+          done

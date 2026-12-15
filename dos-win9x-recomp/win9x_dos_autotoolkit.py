@@ -29,8 +29,6 @@ WIN9X_WRAPPER_CPP = """#include "arcade_core.hpp"
 #include <xinput.h>
 #pragma comment(lib, "xinput.lib")
 
-// Translates XInput / DualSense controller inputs into Win95/98 DirectInput & virtual key events
-// Pre-configured for 90s 3D action-adventures (e.g. Men in Black Win98: D-Pad/Left Stick = Move/Turn, A=Action/Fire, B=Run/Cancel, X=Draw Weapon, Y=Inventory)
 void pump_win9x_controller_to_keys(HWND target_hwnd) {
     XINPUT_STATE xs{};
     if (XInputGetState(0, &xs) != ERROR_SUCCESS) return;
@@ -50,27 +48,58 @@ void pump_win9x_controller_to_keys(HWND target_hwnd) {
     send_vk(VK_DOWN,  (b & XINPUT_GAMEPAD_DPAD_DOWN)  || ly < -12000);
     send_vk(VK_LEFT,  (b & XINPUT_GAMEPAD_DPAD_LEFT)  || lx < -12000);
     send_vk(VK_RIGHT, (b & XINPUT_GAMEPAD_DPAD_RIGHT) || lx > 12000);
-    send_vk(VK_SPACE, (b & XINPUT_GAMEPAD_A) != 0);          // Fire / Interact
-    send_vk(VK_SHIFT, (b & XINPUT_GAMEPAD_B) != 0);          // Run / Sprint
-    send_vk(VK_CONTROL, (b & XINPUT_GAMEPAD_X) != 0);        // Draw / Holster Weapon
-    send_vk(VK_TAB,   (b & XINPUT_GAMEPAD_Y) != 0);          // Inventory / Map
-    send_vk(VK_RETURN,(b & XINPUT_GAMEPAD_START) != 0);      // Pause / Menu
+    send_vk(VK_SPACE, (b & XINPUT_GAMEPAD_A) != 0);
+    send_vk(VK_SHIFT, (b & XINPUT_GAMEPAD_B) != 0);
+    send_vk(VK_CONTROL, (b & XINPUT_GAMEPAD_X) != 0);
+    send_vk(VK_TAB,   (b & XINPUT_GAMEPAD_Y) != 0);
+    send_vk(VK_RETURN,(b & XINPUT_GAMEPAD_START) != 0);
     (void)target_hwnd;
+}
+#elif defined(__APPLE__)
+#include <ApplicationServices/ApplicationServices.h>
+#include <SDL.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+void pump_macos_controller_to_keys() {
+    if (SDL_WasInit(SDL_INIT_GAMECONTROLLER) == 0) SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
+    SDL_PumpEvents();
+    SDL_GameController* gc = nullptr;
+    for (int j = 0; j < SDL_NumJoysticks(); ++j) {
+        if (SDL_IsGameController(j)) { gc = SDL_GameControllerOpen(j); break; }
+    }
+    if (!gc) return;
+    int16_t lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
+    int16_t ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
+
+    auto send_mac_key = [](CGKeyCode kc, bool down) {
+        CGEventRef ev = CGEventCreateKeyboardEvent(nullptr, kc, down);
+        if (ev) { CGEventPost(kCGHIDEventTap, ev); CFRelease(ev); }
+    };
+
+    send_mac_key(126, SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_UP)    || ly < -12000); // Up
+    send_mac_key(125, SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_DOWN)  || ly > 12000);  // Down
+    send_mac_key(123, SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_LEFT)  || lx < -12000); // Left
+    send_mac_key(124, SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_DPAD_RIGHT) || lx > 12000);  // Right
+    send_mac_key(49,  SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_A) != 0);                    // Space
+    send_mac_key(56,  SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_B) != 0);                    // Shift
+    send_mac_key(59,  SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_X) != 0);                    // Control
+    send_mac_key(48,  SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_Y) != 0);                    // Tab
+    send_mac_key(36,  SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START) != 0);                // Return
 }
 #endif
 
 int main(int argc, char** argv) {
     ArcadeFramePacer pacer(60.0);
     ArcadeTraceLogger tracer;
-    std::printf("[WIN9X->WIN11 BRIDGE] Initializing DirectDraw/DirectInput/CD-ROM virtualization + XInput/DualSense controller mapper...\\n");
-#ifdef _WIN32
-    SetProcessDPIAware();
     std::string target_exe = (argc > 1) ? argv[1] : "game_patched.exe";
+#ifdef _WIN32
+    std::printf("[WIN9X->WIN11 BRIDGE] Initializing DirectDraw/DirectInput/CD-ROM virtualization + XInput/DualSense controller mapper...\\n");
+    SetProcessDPIAware();
     if (std::filesystem::exists(target_exe)) {
         STARTUPINFOA si{};
         si.cb = sizeof(si);
         PROCESS_INFORMATION pi{};
-        // Launch Win98 game executable with Win98 compatibility environment layer
         SetEnvironmentVariableA("__COMPAT_LAYER", "WIN98 256Color 640x480");
         if (CreateProcessA(target_exe.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
             std::printf("[WIN9X->WIN11 BRIDGE] Running %s with live XInput/DualSense -> DirectInput controller translation!\\n", target_exe.c_str());
@@ -83,15 +112,45 @@ int main(int argc, char** argv) {
     } else {
         std::printf("[WIN9X->WIN11 BRIDGE] Place %s next to this launcher to run with full Win11 + Controller support.\\n", target_exe.c_str());
     }
+#elif defined(__APPLE__)
+    std::printf("[WIN9X->MACOS BRIDGE] Launching %s via Wine/CrossOver + SDL2 GameController mapper...\\n", target_exe.c_str());
+    if (!std::filesystem::exists(target_exe)) {
+        std::printf("[WIN9X->MACOS BRIDGE] Place %s next to this launcher.\\n", target_exe.c_str());
+        return 1;
+    }
+    const char* wine_bins[] = {
+        "/opt/homebrew/bin/wine",
+        "/usr/local/bin/wine",
+        "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wine",
+        "wine"
+    };
+    const char* chosen = "wine";
+    for (const char* w : wine_bins) {
+        if (w[0] == '/' && std::filesystem::exists(w)) { chosen = w; break; }
+    }
+    pid_t pid = fork();
+    if (pid == 0) {
+        execlp(chosen, chosen, target_exe.c_str(), nullptr);
+        std::perror("[WIN9X->MACOS BRIDGE] Failed to launch Wine (install via: brew install --cask wine-stable)");
+        std::_Exit(127);
+    } else if (pid > 0) {
+        int status = 0;
+        while (waitpid(pid, &status, WNOHANG) == 0) {
+            pump_macos_controller_to_keys();
+            pacer.wait_next_frame();
+        }
+    }
+#else
+    std::printf("[WIN9X->LINUX BRIDGE] Run: wine %s\\n", target_exe.c_str());
 #endif
     return 0;
 }
 """
 
 def main():
-    parser = argparse.ArgumentParser(description="DOS & Win95/98/XP (32-bit x86 PE) -> Windows 11 + Controller Re-Linker")
+    parser = argparse.ArgumentParser(description="DOS & Win95/98/XP (32-bit x86 PE) -> Windows 11 / macOS Wine + Controller Re-Linker")
     parser.add_argument("--input", "-i", required=True, help="Path to Win98 .exe (e.g. MIB.exe) or game folder")
-    parser.add_argument("--out", "-o", required=True, help="Output Windows 11 recompilation/wrapper project directory")
+    parser.add_argument("--out", "-o", required=True, help="Output recompilation/wrapper project directory")
     parser.add_argument("--build", action="store_true")
     args = parser.parse_args()
 
@@ -112,7 +171,6 @@ def main():
     raw = exe_path.read_bytes()
     detected_dlls = [d.decode("ascii") for d in LEGACY_WIN9X_DLLS if re.search(re.escape(d), raw, re.IGNORECASE)]
 
-    # Copy original executable to game_patched.exe and neutralize hardcoded CD-ROM drive checks
     patched = bytearray(raw)
     cd_checks = 0
     for drv in (b"D:\\", b"E:\\", b"F:\\"):
@@ -132,9 +190,14 @@ def main():
     safe_name = "".join(c if c.isalnum() else "_" for c in exe_path.stem)
     (out_dir / "CMakeLists.txt").write_text(
         f"cmake_minimum_required(VERSION 3.20)\n"
-        f"project({safe_name}_Win9xToWin11 LANGUAGES CXX)\n"
+        f"project({safe_name}_Win9xBridge LANGUAGES CXX)\n"
         f"set(CMAKE_CXX_STANDARD 20)\n"
-        f"add_executable(${{PROJECT_NAME}} src/main.cpp)\n",
+        f"add_executable(${{PROJECT_NAME}} src/main.cpp)\n"
+        f"if(APPLE)\n"
+        f"    find_package(SDL2 REQUIRED)\n"
+        f"    target_include_directories(${{PROJECT_NAME}} PRIVATE ${{SDL2_INCLUDE_DIRS}})\n"
+        f"    target_link_libraries(${{PROJECT_NAME}} PRIVATE ${{SDL2_LIBRARIES}} \"-framework ApplicationServices\")\n"
+        f"endif()\n",
         encoding="utf-8",
     )
 
@@ -142,10 +205,10 @@ def main():
         "title": exe_path.stem,
         "legacy_apis_detected": detected_dlls,
         "cdrom_checks_neutralized": cd_checks,
-        "controller_bridge": "XInput + DualSense -> DirectInput/VK",
+        "controller_bridge": "XInput/SDL2 GameController -> DirectInput/CGEvent",
     }
     (work_dir / "win9x_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    print(f"[OK] Prepared Win9x->Win11 + Controller Launcher for {exe_path.stem} | APIs={detected_dlls} | CDChecksPatched={cd_checks}")
+    print(f"[OK] Prepared Win9x Bridge Launcher for {exe_path.stem} | APIs={detected_dlls} | CDChecksPatched={cd_checks}")
 
     if args.build:
         build_dir = out_dir / "build"
