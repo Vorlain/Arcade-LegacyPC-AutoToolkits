@@ -28,3 +28,6 @@ All toolkits, hub launchers, and host runtimes support **macOS** natively alongs
    chmod +x **/*.command
    python3 <toolkit>.py -i <input_rom_or_iso> -o <output_dir> --build
    ```
+
+## Support
+[![PayPal](https://shields.io)](https://paypal.me/DurstTerr)
