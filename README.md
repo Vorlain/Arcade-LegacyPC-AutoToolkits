@@ -1,3 +1,5 @@
+[![PayPal](https://shields.io)](https://paypal.me/DurstTerr)
+
 ﻿# Arcade-LegacyPC-AutoToolkits (Win95/98/DOS • CPS-1/2/3 • Neo Geo • NAOMI • Model 2/3 • 3DO • Atari Jaguar)
 
 A cross-platform (**Windows • Linux • macOS**) C++20 and Python static recompilation & binary compatibility suite covering **Windows 95/98/DOS PC classics** (including *Men in Black: The Game* Win98 -> Win11 with live XInput/DualSense controller support), **Arcade Boards**, and **3DO / Atari Jaguar**.
@@ -28,6 +30,3 @@ All toolkits, hub launchers, and host runtimes support **macOS** natively alongs
    chmod +x **/*.command
    python3 <toolkit>.py -i <input_rom_or_iso> -o <output_dir> --build
    ```
-
-## Support
-[![PayPal](https://shields.io)](https://paypal.me/DurstTerr)
